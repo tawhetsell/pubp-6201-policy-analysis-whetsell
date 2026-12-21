@@ -1,0 +1,496 @@
+---
+title: "Decision Analysis Lesson: Vaccine Allocation Strategy and the Value of a Statistical Life"
+author: "Travis Whetsell"
+date: "2026-11-24"
+format:
+  html:
+    page-layout: full
+    toc: true
+    toc-depth: 3
+    number-sections: true
+    theme: readable
+    embed-resources: true
+    self-contained-math: true
+    html-math-method: katex   # KaTeX fonts embed fully; MathJax 4 still fetches fonts from a CDN
+---
+
+# Introduction
+
+This tutorial introduces students to the process of decision analysis (DA) for policy analysis. It is based on Morgan's (2017) chapter on the subject and applies his lessons to my own hypothetical public–sector example using various packages in R to produce the analysis.
+
+The goal of this tutorial is to walk you through the steps of structuring a decision problem, calculating expected monetary values, generating decision tree diagrams, conducting sensitivity analysis, and estimating the value of perfect information.
+
+This hypothetical case examines which vaccination program a state agency should implement in the face of a pandemic. It is designed to emphasize the mechanics of DA. Real-world analyses will require more detailed data and attention to realistic distributional and legal issues, which are assumed away in this hypothetical example.
+
+# Decision analysis equations
+
+Morgan (2017) defines decision analysis as a framework for making choices among multiple alternatives that takes seriously the problem of uncertainty. He uses the following equation to summarize the formal approach. I'll explain it, but it is less relevant than the discrete version.
+
+$$
+EU(c) = \int_{0}^{\infty} p(x \mid c)\, U(x)\, dx
+$$
+    
+-   $EU(c)$ expected utility of choice $c$
+-   $c$ possible choice
+-   $x$ possible outcome
+-   $p(x \mid c)$ the probability of outcome $x$ if choice $c$
+-   $U(x)$ the utility of outcome $x$
+-   $\int_{0}^{\infty}$ the sum (integrate) over all possible outcomes from $x=0$ to $x=\infty$
+-   $dx$ = indicates integration is performed with respect to $x$
+
+In this model, **the optimal choice is the one that has the highest expected utility**, calculated by integrating (adding up) the probability of each possible outcome (given the choice) times its utility, across the entire range of possible outcomes.
+
+However, when the outcomes $x$ are **discrete**, the summation symbol $\sum_x$ is used instead of the integral, like below. The discrete model is used for representation in the subsequent decision tree. As a side note, "discrete" here means, instead of $x$ ranging over every real number from $0$ to $\infty$ (continuous), it can only take on a fixed set of distinct values (e.g. $0, 1, 2, \dots$ or a small handful of specified states like “High,” “Medium,” “Low”). Hence why this version is more relevant to our lesson.
+
+$$
+c^* = \arg\max_{c} \sum_{x} p(x \mid c)\,U(x).
+$$
+
+-   $c^*$ is the optimal choice
+-   $c$ possible choice
+-   $x$ possible outcome
+-   $p(x\,|\,c)$ the probability of outcome $x$ given choice $c$.
+-   $U(x)$ the utility of outcome $x$
+-   $\arg\max_c$ the value of $c$ that maximizes the following expression.
+
+Thus, the equation above suggests **the optimal choice is the one that maximizes the sum of the probability of each outcome (given the choice) times the utility of that outcome**.
+
+As a caveat, maximizing expected utility is only one choice of decision criteria. Other decision criteria include the following:
+
+- Maximin 
+    - choose the option with the best worst-case outcome 
+- Minimax Regret 
+    - choose the option that avoids the largest possible 'if only we had chosen differently' loss 
+
+
+# Axioms of decision analysis
+
+-   Axiom 1a (Generation of Alternatives)
+    -   At least two alternatives can be specified
+-   Axiom 1b (Identification of Consequences)
+    -   The possible consequences of each alternative can be identified
+-   Axiom 2 (Quantification of Judgment)
+    -   The relative probabilities of each consequence for each alternative can be specified
+-   Axiom 3 (Quantification of Preferences)
+    -   The relative desirability (utility) of each possible consequence can be specified
+-   Axiom 4a (Comparison of Alternatives)
+    -   If two alternatives would each result in the same two possible consequences, the alternative with the higher chance of the preferred consequence is preferred
+-   Axiom 4b (Transitivity of Preferences)
+    -   If alternative b is preferable to a, and c to b, then c to a
+-   Axiom 4c (Substitution of Consequences)
+    -   Replacing a consequence with an equivalent lottery leaves preferences unchanged. 
+    
+<!-- 4c = If you think a sure outcome and a gamble are equally good, then swapping one for the other should not change which policy you prefer. -->
+
+When these axioms hold, expected utility rankings are the appropriate decision rule for determining which alternative to choose.
+
+# Policy example: limited‑supply vaccine allocation
+
+Suppose health officials must deploy a scarce vaccine during an outbreak. Supply is limited for the first month, so three allocation strategies are on the table:
+
+-   Alt1. Elderly first: prioritize everyone 65+
+-   Alt2. Essential workers first (health care, public safety, critical infrastructure staff)
+-   Alt3. First-come, First served
+
+We monetize fatalities with [USDOT’s Value of a Statistical Life (VSL) metric](https://www.transportation.gov/office-policy/transportation-policy/revised-departmental-guidance-on-valuation-of-a-statistical-life-in-economic-analysis). This tutorial uses the 2025 update of that guidance, which set VSL = \$13.7 million (2024 USD). USDOT's guidance page now lists \$14.2 million for analyses with a 2025 base year; the older value is kept here so the worked numbers below stay unchanged, and the sensitivity analysis covers both values.
+
+Next, we specify all the potential costs at 1) each level of outbreak severity, 2) the probabilities of each outbreak severity, and 3) the expected fatalities averted by each allocation strategy. The table below summarizes the costs and benefits of each alternative.
+
+## Breakdown of costs/benefits
+
+| Column name | Unit | Brief description |
+|-------------------|-------------------|----------------------------------|
+| Outbreak | — | Outbreak severity level (*High*, *Moderate*, *Low*) |
+| Prob | proportion | Probability of that severity level |
+| Deaths_Alt1 | lives saved | Fatalities averted if doses go to Elderly first |
+| Deaths_Alt2 | lives saved | Fatalities averted if doses go to Essential workers first |
+| Deaths_Alt3 | lives saved | Fatalities averted under First-come, first-served (FCFS) |
+| Cost_Alt1 | million USD | Logistics cost of Elderly-first roll out |
+| Cost_Alt2 | million USD | Logistics cost of Essential-workers roll out |
+| Cost_Alt3 | million USD | Logistics cost of FCFS roll out |
+| VSL | million USD | Value of a Statistical Life used (13.7 M) |
+| Net_Alt1_M | million USD | Deaths_Alt1 \* VSL - Cost_Alt1 |
+| Net_Alt2_M | million USD | Deaths_Alt2 \* VSL - Cost_Alt2 |
+| Net_Alt3_M | million USD | Deaths_Alt3 \* VSL - Cost_Alt3 |
+
+```{r vsl}
+library(tibble); library(dplyr); library(knitr); library(kableExtra)
+
+VSL <- 13.7   # million USD (2024)
+
+policy_tbl <- tribble(
+  ~Outbreak,  ~Prob,
+  ~Deaths_Alt1, ~Deaths_Alt2, ~Deaths_Alt3,
+  ~Cost_Alt1,   ~Cost_Alt2,   ~Cost_Alt3,
+  "High",      0.30, 5.0, 4.0, 3.0,  2.0, 2.5, 1.5,
+  "Moderate",  0.50, 3.0, 3.5, 2.5,  2.0, 2.5, 1.5,
+  "Low",       0.20, 1.0, 1.0, 1.0,  2.0, 2.5, 1.5
+) %>% 
+  mutate(
+    Net_Alt1_M = Deaths_Alt1 * VSL - Cost_Alt1,
+    Net_Alt2_M = Deaths_Alt2 * VSL - Cost_Alt2,
+    Net_Alt3_M = Deaths_Alt3 * VSL - Cost_Alt3
+  )
+
+policy_tbl %>%
+  kable(
+    caption = "Scenario inputs and net benefits (million USD)",
+    digits = 1,
+    format = "html",
+    table.attr = 'class="table table-striped table-hover"'
+  ) %>%
+  kable_styling(full_width = FALSE, position = "center")
+
+
+```
+In this hypothetical example, we do not monetize indirect productivity losses if essential workers fall ill. Including such benefits would shift the Essential-workers curve upward.
+
+## Expected monetary value (EMV)
+
+The EMV is the **probability-weighted average of the net monetary outcomes for a policy across all uncertain states**. This is pretty similar to the equations represented above, just explicitly discussing money instead of utility. Another way to say this is, **for each choice, multiply the payoff in each state by the probability of that state, then add them up.** Note: here the choice doesn't change the probabilities themselves (more complex models can include this dependency).
+
+$$
+\text{EMV}(c)=\sum_{x} p(x)\,\text{Net}(x,c)
+$$
+
+-   $c$ policy choice (alternative)
+-   $x$ outbreak-severity state (High, Moderate, Low)
+-   $p(x)$ probability that state $x$ occurs
+-   $\text{Net}(x,c)$ net monetary outcome in state $x$ under choice $c$ (deaths × VSL − cost)
+-   $\sum_{x}$ sum over all possible states $x$
+-   $\text{EMV}(c)$ expected monetary value for choice $c$
+
+```{r emv}
+emv <- tibble(
+  Alternative = c("Elderly first",
+                  "Essential-workers first",
+                  "First-come, first-served"),
+  EMV_Million = c(
+    sum(policy_tbl$Prob * policy_tbl$Net_Alt1_M),
+    sum(policy_tbl$Prob * policy_tbl$Net_Alt2_M),
+    sum(policy_tbl$Prob * policy_tbl$Net_Alt3_M)
+  )
+)
+
+emv %>%
+  kable(
+    caption = "Expected monetary value (EMV)",
+    digits = 1,
+    format = "html",
+    table.attr = 'class="table table-striped table-hover"'
+  ) %>%
+  kable_styling(full_width = FALSE, position = "center")
+```
+
+### Decision Tree
+
+Now we will construct the full decision tree with probabilities and values, using the information from the earlier R code.
+
+```{r decision-tree}
+## Decision-analysis tree with fold-back EMVs
+library(DiagrammeR)
+
+emv_vals <- setNames(emv$EMV_Million, emv$Alternative)
+
+alt_info <- list(
+  list(
+    id = "elderly",
+    label = "Elderly first",
+    emv = emv_vals[["Elderly first"]],
+    payoffs = policy_tbl$Net_Alt1_M,
+    fill = "#d9f0d3",
+    color = "#2e7d32"
+  ),
+  list(
+    id = "essential",
+    label = "Essential workers first",
+    emv = emv_vals[["Essential-workers first"]],
+    payoffs = policy_tbl$Net_Alt2_M,
+    fill = "#deebf7",
+    color = "#3182bd"
+  ),
+  list(
+    id = "fcfs",
+    label = "First-come, first-served",
+    emv = emv_vals[["First-come, first-served"]],
+    payoffs = policy_tbl$Net_Alt3_M,
+    fill = "#f0f0f0",
+    color = "#636363"
+  )
+)
+
+best_idx <- which.max(vapply(alt_info, function(x) x$emv, numeric(1)))
+state_ids <- c("high", "moderate", "low")
+
+dot_lines <- c(
+  "digraph {",
+  "graph [rankdir=LR, nodesep=0.55, ranksep=1.05, labelloc=t]",
+  "node [fontname=Helvetica]",
+  "edge [fontname=Helvetica, arrowsize=0.8, color=gray50]",
+  sprintf(
+    'root [label=<<B>Decision</B><BR/><FONT POINT-SIZE="10">Choose strategy</FONT><BR/><FONT POINT-SIZE="10">Best EMV = %.1f M</FONT>>, shape=box, style="rounded,filled", fillcolor="gray95", color="gray35", penwidth=1.6]',
+    max(emv_vals)
+  )
+)
+
+for (i in seq_along(alt_info)) {
+  alt <- alt_info[[i]]
+  chance_pen <- if (i == best_idx) 2.4 else 1.4
+  edge_style <- if (i == best_idx) "solid" else "dashed"
+  edge_pen <- if (i == best_idx) 2.4 else 1.2
+
+  dot_lines <- c(
+    dot_lines,
+    sprintf(
+      '%s [label=<<B>%s</B><BR/><FONT POINT-SIZE="10">Chance node</FONT><BR/><FONT POINT-SIZE="10">EMV = %.1f M</FONT>>, shape=circle, style="filled", fillcolor="%s", color="%s", penwidth=%.1f]',
+      alt$id, alt$label, alt$emv, alt$fill, alt$color, chance_pen
+    ),
+    sprintf(
+      'root -> %s [style=%s, color="%s", penwidth=%.1f]',
+      alt$id, edge_style, alt$color, edge_pen
+    )
+  )
+
+  for (j in seq_len(nrow(policy_tbl))) {
+    terminal_id <- sprintf("%s_%s", alt$id, state_ids[j])
+    dot_lines <- c(
+      dot_lines,
+      sprintf(
+        '%s [label=<<B>%s</B><BR/><FONT POINT-SIZE="10">Net = %.1f M</FONT>>, shape=box, style="rounded,filled", fillcolor="white", color="gray75"]',
+        terminal_id, policy_tbl$Outbreak[j], alt$payoffs[j]
+      ),
+      sprintf(
+        '%s -> %s [label="p = %.2f", color="%s"]',
+        alt$id, terminal_id, policy_tbl$Prob[j], alt$color
+      )
+    )
+  }
+}
+
+dot_lines <- c(dot_lines, "}")
+
+DiagrammeR::grViz(paste(dot_lines, collapse = "\n"))
+```
+
+This decision-analysis tree distinguishes the square decision node, the circular chance nodes, and the terminal payoff nodes. The 'fold-back' expected monetary value (EMV) for each strategy is printed inside its chance node, and the thicker solid branch marks the EMV-maximizing choice. Starting at the left, the state chooses one of three allocation strategies; then nature reveals the outbreak severity (High, Moderate, or Low) with its stated probability. 
+
+**Elderly-first delivers the largest payoff in a High outbreak** (about \$66.5 million), **Essential-workers-first performs best in a Moderate outbreak** (about \$45.4 million), and **First-come, first-served** is slightly best in a Low outbreak (about \$12.2 million). 
+
+However, once these state-specific payoffs are weighted by their probabilities, **Elderly-first has the highest expected monetary value overall**. Essential-workers-first is a close second, while First-come, first-served has the lowest EMV.
+
+Thus the solved tree and EMV table together show that, under the current probabilities and a risk-neutral decision rule, **prioritizing the elderly is the economically preferred strategy** even though it is not the best option in every possible state.
+
+
+## Sensitivity of EMV to the Value of a Statistical Life
+
+The plot below shows how the Expected Monetary Value (EMV) of each vaccine‐allocation strategy varies as we change the assumed Value of a Statistical Life (VSL) from \$8 million to \$16 million. Three lines correspond to:
+
+-   Elderly-first (solid, red)\
+-   Essential-workers-first (dashed, blue)\
+-   First-come, first-served (dotted, green)
+
+All three curves remain above zero across the plotted VSL range, so each strategy yields positive expected net benefits for every VSL shown. The figure shows **the relative ranking and robustness of the strategies**.
+
+
+```{r sensitivity-vsl}
+vsl_range <- seq(8, 16, by = 0.5)
+
+calc_emv <- function(deaths_vec, cost_vec) {
+  sapply(vsl_range, function(v) {
+    sum(policy_tbl$Prob * (deaths_vec * v - cost_vec))
+  })
+}
+
+emv_mat <- mapply(
+  calc_emv,
+  deaths_vec = list(
+    policy_tbl$Deaths_Alt1,
+    policy_tbl$Deaths_Alt2,
+    policy_tbl$Deaths_Alt3
+  ),
+  cost_vec = list(
+    policy_tbl$Cost_Alt1,
+    policy_tbl$Cost_Alt2,
+    policy_tbl$Cost_Alt3
+  )
+)
+
+cols <- c("firebrick", "steelblue", "darkgreen")
+ltys <- c(1, 2, 3)
+
+matplot(
+  vsl_range, emv_mat,
+  type = "l",
+  col  = cols,
+  lty  = ltys,
+  lwd  = 2,
+  xlab = "VSL (million USD)",
+  ylab = "EMV (million USD)",
+  ylim = range(c(emv_mat, 0))
+)
+
+legend(
+  "topleft",
+  legend = c("Elderly first", "Essential workers first", "First-come, first-served"),
+  col  = cols,
+  lty  = ltys,
+  lwd  = 2,
+  bty  = "n"
+)
+
+abline(h = 0, lty = 2, col = "gray50")
+```
+
+## Value of perfect information (EVPI)
+
+The Expected Value of Perfect Information (EVPI) represents the maximum amount a decision-maker should be willing to pay to eliminate all uncertainty before choosing a policy. **EVPI is the most you would rationally pay today for a perfect forecast (oracle)**, before you know whether that forecast will bring good or bad news. 
+
+It’s **the difference between the average outcome if you knew the true state in advance and the best outcome you can achieve under current uncertainty**. The left part of the equations represents the oracle side, the right part is without perfect info. 
+
+So on the left, first pick the best policy for each state, then average.
+
+-   In other words, for each possible outbreak scenario (High, Moderate, or Low), identify which policy gives the highest payoff, and then average those best payoffs using the scenario probabilities.
+
+On the right, first average over states for each policy, then pick the best policy. And EVPI is the difference.
+
+-   In other words, calculate the average payoff of each policy across all outbreak scenarios, then select the policy with the highest average payoff.
+
+
+$$
+\text{EVPI}
+= \sum_{x} p(x)\,\max_{c} \text{Net}(x,c)
+\;-\;
+\max_{c} \sum_{x} p(x)\,\text{Net}(x,c)
+$$
+
+- $x$ = state of the world (e.g., High, Moderate, Low)
+- $p(x)$ = probability of state $x$
+- $c$ = policy choice (alternative)
+- $\text{Net}(x,c)$ = net benefit if we choose $c$ and state $x$ occurs
+- $\max_c$ = “pick the policy $c$ that makes the expression as large as possible”
+- $\text{EVPI}$ = expected value of perfect information
+
+```{r evpi}
+# Best net benefit in each state if perfect information were available
+best_state <- pmax(
+  policy_tbl$Net_Alt1_M,
+  policy_tbl$Net_Alt2_M,
+  policy_tbl$Net_Alt3_M
+)
+
+# EVPI = E[best if known] − best under current information
+evpi <- sum(policy_tbl$Prob * best_state) - max(emv$EMV_Million)
+evpi
+```
+
+An EVPI of \$3.275 million means that perfect advance knowledge of outbreak severity would increase expected net benefits by \$3.275 million relative to deciding under uncertainty. This should be interpreted as an **upper bound** on what improved information could be worth. Real forecasting or research is imperfect and may arrive too late to change the decision, so an actual study would typically be worth less than the EVPI.
+
+<!-- extra info on understanding evpi
+
+### EVPI in the vaccine example (condensed)
+
+We have three policies:
+
+- E = Elderly-first  
+- S = Essential workers first  
+- F = First-come, first-served  
+
+Three outbreak states:
+
+- High (H) with probability 0.3  
+- Moderate (M) with probability 0.5  
+- Low (L) with probability 0.2  
+
+Net benefits (in \$ millions):
+
+| State | Prob | Elderly (E) | Essential (S) | FCFS (F) |
+|-------|------|-------------|---------------|----------|
+| High  | 0.3  | 66.5        | 52.3          | 39.6     |
+| Mod   | 0.5  | 39.1        | 45.4          | 32.8     |
+| Low   | 0.2  | 11.7        | 11.2          | 12.2     |
+
+---
+
+#### World 1: with a perfect oracle
+
+For each state, if the oracle tells us which state we are in, we choose the best policy for that state:
+
+- High: $\max(66.5, 52.3, 39.6) = 66.5$  
+- Mod: $\max(39.1, 45.4, 32.8) = 45.4$  
+- Low: $\max(11.7, 11.2, 12.2) = 12.2$
+
+Expected value with perfect information:
+
+$$
+\sum_x p(x)\,\max_c \text{Net}(x,c)
+= 0.3\cdot 66.5 + 0.5\cdot 45.4 + 0.2\cdot 12.2
+\approx 45.1 \text{ million}.
+$$
+
+# World 2: without the oracle
+
+We must pick one policy now, then states unfold.
+
+Expected monetary value (EMV) for each policy:
+
+$$
+\begin{aligned}
+\text{EMV}_E &= 0.3\cdot 66.5 + 0.5\cdot 39.1 + 0.2\cdot 11.7 \approx 41.8 \\
+\text{EMV}_S &= 0.3\cdot 52.3 + 0.5\cdot 45.4 + 0.2\cdot 11.2 \approx 40.6 \\
+\text{EMV}_F &= 0.3\cdot 39.6 + 0.5\cdot 32.8 + 0.2\cdot 12.2 \approx 30.7
+\end{aligned}
+$$
+
+Best EMV without extra information:
+
+$$
+\max_c \sum_x p(x)\,\text{Net}(x,c)
+\approx 41.8 \text{ million (Elderly-first)}.
+$$
+
+---
+
+# EVPI 
+
+EVPI is the gain from having the oracle:
+
+$$
+\text{EVPI}
+= \sum_x p(x)\,\max_c \text{Net}(x,c)
+- \max_c \sum_x p(x)\,\text{Net}(x,c)
+\approx 45.1 - 41.8
+\approx 3.3 \text{ million}.
+$$
+
+-->
+
+# Discussion
+
+What does this hypothetical example illustrate about decision analysis?
+
+-   Structuring the problem: Three alternatives are specified (Elderly-first, Essential-workers-first, FCFS) and three outbreak-severity states are defined (High, Moderate, Low).
+
+-   Quantifying judgments: Probabilities are assigned to each outbreak state, and deaths-averted plus roll-out costs are estimated for every strategy.
+
+-   Quantifying preferences: Outcomes are monetized using the VSL to convert lives saved into dollars; net benefits are then calculated as deaths × VSL − cost.
+
+-   Comparing alternatives: The EMV calculation shows which allocation strategy yields the highest expected net benefit. Sensitivity analysis reveals whether that ranking changes as the assumed VSL varies.
+
+-   Assessing information value: The EVPI quantifies how much it would be worth to invest in better forecasting of outbreak severity before deciding.
+
+# Conclusion
+
+Taken together, **the analysis shows that Elderly-first is the economically preferred strategy under expected-value maximization**. The scenario table indicates that it produces the largest net benefit in a severe outbreak, while Essential-workers-first performs best in a Moderate outbreak and First-come, first-served is slightly best in a Low outbreak. After weighting those outcomes by their probabilities, Elderly-first still yields the highest expected monetary value (≈ \$41.8 M versus ≈ \$40.7 M for Essential-workers-first and ≈ \$30.7 M for FCFS).
+
+The decision-tree diagram illustrates a probability-weighted tradeoff rather than state-by-state dominance. Sensitivity analysis across a wide VSL band (\$8 M-\$16 M) keeps the Elderly-first line on top, indicating that **the recommendation is robust to reasonable changes in the assumed value of a statistical life.** That robustness is partly built in: Elderly-first and Essential-workers-first avert almost the same expected number of deaths (3.20 vs. 3.15), so VSL barely moves their ranking. The more sensitive input is the outbreak probabilities. Holding P(Low) at 0.20, if P(High) falls below about 0.24, Essential-workers-first has the higher EMV.
+
+The EVPI of about \$3.3 M tells us that **no forecast or study of outbreak severity costing more than \$3.3 M is worth buying**, and a real (imperfect) forecast is worth less than that. Perfect information would change the choice in Moderate and Low outbreaks, which is why the EVPI is positive. Hence, unless the policymaker has non-monetary objectives (e.g., protecting critical services) or alternative equity weights that materially favor Essential-workers-first, the conservative, data-driven recommendation is to prioritize doses for the elderly in the initial month of scarce supply.
+
+This tutorial satisfies the axioms in a stylized way: (1a) Generation of alternatives—three feasible roll-out strategies; (1b) Identification of consequences—deaths averted and roll-out costs under three outbreak states; (2) Quantification of judgment—numerical probabilities for each state; (3) Quantification of preferences—a single monetary utility via VSL; (4a–4c) Comparison, transitivity, and substitution—satisfied by ranking every alternative on a single expected-value scale. Because those axioms are met (and we assume risk-neutrality, not risk aversion), maximizing EMV is the appropriate decision rule. If any axiom is weakened—e.g., missing an important consequence such as indirect economic losses—our ranking could change, underscoring why careful problem structuring is as crucial as the arithmetic.
+
+# References
+
+-   Keeney, R. L. 1982. “Decision Analysis: An Overview.” *Operations Research* 30: 803–837.
+-   Morgan, M. Granger. 2017. *Theory and Practice in Policy Analysis: Including Applications in Science and Technology*. Cambridge University Press.
+-   U.S. Department of Transportation. 2025. “Revised Departmental Guidance on Valuation of a Statistical Life in Economic Analysis.”
+

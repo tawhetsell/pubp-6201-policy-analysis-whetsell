@@ -1,0 +1,772 @@
+---
+title: "Benefit‑Cost Analysis (BCA) Tutorial for PUBP 6201"
+author: Travis Whetsell
+date: "2026-11-11"
+format: html
+output-dir: "."
+embed-resources: true
+self-contained-math: true
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo    = TRUE,
+  message = FALSE,
+  warning = FALSE
+)
+library(dplyr)
+library(ggplot2)
+library(scales)
+library(kableExtra)
+library(tidyr)
+library(purrr)
+```
+## Introduction
+
+Benefit‑cost analysis (BCA) is a structured approach for comparing projected gains and losses associated with a policy option. The central idea is simple: sum all of the benefits (B), subtract all of the costs (C), and adopt the option only if the net benefits are positive. Despite its apparent simplicity, implementing BCA can be quite complicated. In BCA outcomes are future bound and are hence subject to the limits of forecasting methodology. Further, outcomes must be discounted to present value, and many types of outcomes are difficult if not impossible to quantify. BCA nevertheless requires analysts to think systematically about important issues that others may take for granted. As the U.S. federal government states it:
+
+> "The standard criterion for deciding whether a government program can be justified on
+economic principles is *net present value* -- the discounted monetized value of
+expected net benefits (i.e., benefits minus costs)." (OMB Circular A-94, 1992)
+
+<!-- https://www.whitehouse.gov/wp-content/uploads/2025/12/a094.pdf 
+https://www.whitehouse.gov/omb/information-resources/guidance/circulars/
+-->
+
+This tutorial walks through the steps of constructing a BCA, using a hypothetical example where the U.S. government considers funding SEMACON, a new publicly funded non‑profit consortium of ten private sector domestic semiconductor firms. SEMACON aims to recover U.S. semiconductor manufacturing capacity and increase global market share relative to competitors in China, Taiwan, Japan and other countries.
+
+The purpose of this exercise is to introduce BCA so that you may be prepared to generate professional policy analyses for public clients. This tutorial draws largely from the techniques identified by Morgan's *Theory and Practice in Policy Analysis*. 
+
+This tutorial also introduces you to the use of R quarto documents, which use markdown language to combine text, code, and output in a single document. You can run the code chunks in RStudio to see the results directly in the document, then render the entire thing to a PDF or HTML document.
+
+## Define the policy problem
+
+Before performing any BCA one must clearly define the public problem and the proposed policy alternatives under consideration.
+
+In this tutorial, the hypothetical public problem is the potential loss of the US domestic semiconductor market in the face of global market distortions (incidentally this is also a current real problem). The status quo is the continuation of current federal semiconductor policy which fails to enable domestic cooperation and incentivizes dependence on foreign suppliers largely operating under the guise of free trade.
+
+The policy option is the creation of SEMACON, a federally funded research consortium coordinating ten U.S. firms. The federal government would provide an up‑front subsidy to launch SEMACON and fund shared R&D facilities, management, and workforce development. The consortium’s goal is to develop next‑generation fabrication technologies, strengthen supply chains, and enhance U.S. market share in semiconductors.
+
+The time horizon for analysis must be long enough to capture most B and C. Cooperative semiconductor R&D projects typically have shorter time frames to achieve "time to market". However, the consortium is a large project with longer time frame, spanning multiple market cycles. So we will consider a 10‑year horizon (2025–2034) to be adequate to capture B.
+
+## Net Present Value (NPV) Calculation
+
+In BCA, it is essential to compare B and C that occur at different points in time. Because a dollar today is worth more than a dollar in the future (due to the time value of money), we discount all future B and C to their present value. The sum of these discounted net benefits is known as the net present value (NPV). A positive NPV indicates that the project’s B outweigh its C after accounting for time's effects on cash. Generally, the decision rule related to BCA is that a positive NPV is an indicator that B exceeds C.
+
+Taking a step back, present value (PV) at time $t$ is your $B$ at time $t$ minus your $C$ at time $t$ divided by 1 plus the discount rate $r$ raised to the power of the number of time periods.
+
+$$
+PV_t \;=\; \frac{B_t - C_t}{(1+r)^t}
+$$
+
+Building off of PV, the NPV is the summation over $t = 0$ to $T$. The NPV of a series of net cash flows sums the present values of each cash flow. $T$ = final year in the analysis.
+
+$$
+NPV \;=\; \sum_{t=0}^{T} \frac{B_t - C_t}{(1+r)^t}
+$$
+To make it very clear. This is how the equation looks when summing PVs across the time frame. This is a standard way to look at it. 
+
+$$
+NPV
+= \frac{B_0 - C_0}{(1+r)^0} + \frac{B_1 - C_1}{(1+r)^1} + \frac{B_2 - C_2}{(1+r)^2} + \dots + \frac{B_T - C_T}{(1+r)^T}
+$$
+
+However, in the equation there is no discount rate in year 0, so it is just B-C. Also, the exponents in year 0 and 1 really aren't doing anything ($x^0 = 1$ and $x^1=x$). So we could really just write it like this.
+
+$$
+NPV
+= (B_0 - C_0) + \frac{B_1 - C_1}{(1+r)} + \frac{B_2 - C_2}{(1+r)^2} + \dots + \frac{B_T - C_T}{(1+r)^T}
+$$
+
+Side note: Time indexing: Starting at $t=0$ is correct only if you have an up-front cost or benefit (e.g., capex at time 0). If all flows occur after the base date, start at $t=1$.
+
+### Toy Example
+
+This is what the data might look like when you set it up in R.
+
+Assumptions: $r=8\%$, periods $t=0,1,2,3$.
+
+| $t$ | $B_t$ | $C_t$ | $CF_t$ | $\frac{CF_t}{(1+0.08)^t}$ |
+|---:|---:|---:|---:|---:|
+| 0 | 0 | 200 | -200 | -200.00 |
+| 1 | 120 | 20 | 100 | 92.59 |
+| 2 | 120 | 10 | 110 | 94.31 |
+| 3 | 80 | 10 | 70 | 55.57 |
+
+NPV (sum of last column): 42.47
+
+## Identify and classify costs and benefits
+
+The next step in the tutorial is to think through the various types of benefits and costs. Every policy area will have different categories. While there are a large variety of potential Bs and Cs, you will not end up using all of these. Likely you will focus in on just a few of the ones you determine are most important. The major B and C categories are the following.
+
+Perspective matters in BCA. From a social-welfare perspective, some items often discussed as “benefits” in policy debates, such as tax revenue, fare revenue, or gross job creation, may be transfers, fiscal effects, or secondary impacts rather than net social benefits. 
+
+A transfer moves money or value from one actor to another inside the population you are analyzing. It changes distribution, but by itself it does not create or destroy social welfare. Report these separately unless they represent a true increase in social welfare and are not already captured elsewhere, otherwise this can lead to double counting.
+
+### Generic Benefits and Costs
+
+| Category | Type | Example |
+|------------------------|------------------------|------------------------|
+| Costs | Direct program | Construction outlays for a new transit line |
+|  | Admin & compliance | Annual permitting and reporting costs to regulators |
+|  | External spillovers | Increased local air pollution during construction |
+| Benefits | Direct use | Commuter time savings, reliability gains, and safety improvements |
+|  | Indirect & secondary | Job creation in upstream supply‑chain industries (report separately from core welfare benefits) |
+|  | Passive (non‑use) | Existence value of preserving nearby wetlands |
+|  | Distributional consequences | Improved access for low‑income neighborhoods |
+
+Note that opportunity cost is not a separate line in the table. Every cost should already be valued at its opportunity cost, meaning the value of those resources in their best alternative use. Adding "foregone spending on education" on top of program outlays would count the same dollars twice.
+
+### SEMACON Benefits and Costs
+
+Now getting back to the hypothetical public problem, policy, and decision, the following table identifies some of the B and C relevant to the case. 
+
+| C/B | Type | Description |
+|------------------------|------------------------|------------------------|
+| Program costs | Initial fed grant | Fed subsidy to establish SEMACON, incl shared R&D facilities, seed capital |
+|  | Annual operating grants | Fed funding for management, research projects, member coordination |
+|  | Admin/compliance | Costs of oversight, permits, reporting requirements, regulatory compliance |
+|  | Workforce dev & training | Grants for university partners, scholarships, ind training programs |
+|  | Risk of failure/overruns | Potential for R&D failure, exceed budgets, contingency funds needed |
+|  | Environ/comm impacts | Possible environ effects of new fabs, costs of community displacement |
+| Intangible costs | Geopolitical tensions | Subsidies may provoke trade retaliation or strain international relations |
+|  | Market distortions | Federal support crowds out private investment or confer unfair advantages |
+|  | Distributional inequities | Benefits concentrate among certain firms or regions, equity concerns |
+| Welfare benefits | Consumer surplus | Lower chip prices and better product availability for chip users |
+|  | Producer surplus / supply reliability | Reduced expected losses from chip shortages due to a more reliable domestic supply |
+|  | Knowledge spillovers | Diffusion of innovations and technical know-how to other sectors |
+|  | Labor-market benefits under adjustment frictions | Employment gains matter most if workers would otherwise face persistent unemployment or underemployment |
+| Fiscal / transfer effects | Tax revenue (report separately) | Additional state and federal collections from expanded industry activity |
+| Broader economic impacts | Export competitiveness | Producer-surplus or terms-of-trade gains from increased competitiveness, if measured carefully |
+| Intangible benefits | National security | Reduced strategic reliance on foreign suppliers (do not also count the supply-reliability benefit above) |
+|  | Technological leadership | Advances in fabrication processes and influence on global standards |
+|  | Human capital development | A more skilled workforce that benefits multiple high‑tech sectors |
+|  | Environ improvements | Increased energy‑efficient, lower‑emission manufacturing methods |
+
+## Discounting future cash flows
+
+The choice of discount rate can substantially affect NPV calculations. Higher discount rates reduce the present value of distant benefits and may change which projects appear justified. Moving from a low discount rate to a high one can greatly reduce the number of long-lived projects that pass a benefit-cost test. Analysts must consider multiple discount rates and justify their choice. [U.S. Office of Management and Budget (OMB) Circular A‑94](https://www.whitehouse.gov/wp-content/uploads/2025/12/a094.pdf) (1992) suggests a 7% real base rate for program spending. 
+
+<!-- 
+
+Side note: the 2023 Biden-era revision of Circular A-4 emphasized lower consumption-based discounting, but that guidance was revoked on January 31, 2025, when the Trump administration reinstated the 2003 Circular A-4. For program/spending BCA, agencies are back to the 1992 Circular A-94 rules (reinstated April 8, 2025, by OMB memo M-25-23), with 7% real as the base case.
+
+Update: Current federal guidance has reverted to the older OMB framework: as of April 8, 2026, the operative documents are Circular A-94 (October 29, 1992) for federal program or public investment benefit-cost analysis and Circular A-4 (September 17, 2003) for regulatory analysis. Chronologically, OMB first used the older A-94/A-4 framework, the Biden administration revised both circulars in November 2023 to emphasize lower consumption-based discounting and risk-adjusted rates such as 2.0% and 3.1%, and then the Trump administration revoked those revisions, reinstating the earlier versions: the 2003 A-4 under an executive order of January 31, 2025, and the 1992 A-94 under OMB memo M-25-23 of April 8, 2025. In practice, that means program/public investment BCA should follow A-94’s 7% real base case, while regulatory analysis should follow A-4’s 3% and 7% reporting convention; the !newer 2023 rates are useful as historical context! but are not the current default OMB guidance.
+
+-->
+
+In the following fictional SEMACON analysis we examine discount rates of 7% as the real base case and pick some other numbers to evaluate sensitivity. We assume cash flows occur at the end of each year. In the examples below I am going to pick numbers and specify costs to illustrate how things can change: 3%, 7% (baseline), and 11% is where things go negative.
+
+If you are doing BCA on a *regulatory action*, current federal guidance follows the reinstated 2003 Circular A-4, which calls for reporting net benefits at 3% and 7% real discount rates. Lower rates can still be shown as additional sensitivity analysis when justified, but they are not the default OMB base case.
+
+- regulatory action = government changes behavior through rules
+- program/public investment = government changes outcomes through spending, subsidies, procurement, or direct provision
+
+### Hypothetical SEMACON benefits and costs over time
+
+To illustrate, we construct a hypothetical schedule of costs and benefits. These values are purely illustrative and should be replaced with realistic forecasts in a professional analysis. In this hypothetical there are large up front costs followed by annual operating costs and the benefits do not accrue until later. All values are in real (inflation-adjusted) dollars, which is why we use a real discount rate.
+
+-   Initial cost
+    -   \$12.5 billion in 2025 to build facilities and provide seed capital
+-   Annual operating cost
+    -   \$1 billion per year (2026–2030) for research, admin, and training
+    -   Consortium self‑sustaining after 2030
+-   Benefits
+    -   Benefits start in 2028 and ramp up through 2033 
+-   Terminal value
+    -   No residual value assumed after 2034
+
+You’ll take each of these annual net values, discount them back to their 2025 present value, and sum to get your NPV. The earlier years (especially that big 2025 cost) carry the most weight when you pick typical public‑sector discount rates.
+
+## Analytical Techniques
+
+For the rest of the tutorial I am going to rehearse a series of common techniques used in BCA translated for your benefit into the R programming language. What you will see in general is, we systematically alter our discount rates, our projected benefits, and our projected costs in order to determine how sensitive our final decision might be to failure. 
+
+### Net present value by discount rate
+
+```{r cash_flows}
+# The following helper function will be used for later calculations. Given vector `cash_flows` (net benefits by period, with the first element at t=0) and `discount_rate` per period, it builds the period index `years <- seq_along(cash_flows) - 1`, discounts each element by dividing by (1 + discount_rate)^years—so the t=0 term is undiscounted and returns the sum of those present values. 
+npv <- function(cash_flows, discount_rate) {
+  years <- seq_along(cash_flows) - 1
+  sum(cash_flows / (1 + discount_rate) ^ years)
+}
+
+# This part defines our year range, then creates a data frame called cash_flows that contains columns for B,C, and net. This is the important part with respect to estimated costs and benefits. The estimated numbers for cost and benefit are where a lot of the work goes. These numbers will be used in the subsequent calculations.
+years <- 2025:2034
+cash_flows <- data.frame(
+  year = years,
+  cost = c(12.5, 1, 1, 1, 1, 1, 0, 0, 0, 0),
+  benefit = c(0, 0, 0, 2, 3, 4, 5, 5.5, 6, 6)
+) %>%
+  mutate(net = benefit - cost)
+
+# now define our discount rates. Here I have rigged things so that the numbers are .04 higher and lower than .07 and 0.11 turns the calculation negative. 
+discount_rates <- c(0.03, 0.07, 0.11)
+
+# Loops over discount_rates, plugging each rate r into our npv function with the same cash_flows$net, and returns a vector of NPVs for each discount_rates
+npv_results <- sapply(discount_rates, function(r) npv(cash_flows$net, r))
+
+# now create a table to show the NPV at different discount rates
+npv_table <- data.frame(
+  DiscountRate = discount_rates,
+  NPV_Billion = round(npv_results, 2)
+)
+
+# print the table
+npv_table
+```
+
+### Benefit–Cost Ratio (BCR)
+
+The Benefit‑Cost Ratio (BCR) is a metric comparing the present value of all benefits generated by a project to the present value of all costs it incurs, expressed as a ratio. 
+
+$$
+BCR = \frac{PV(\text{Benefits})}{PV(\text{Costs})}
+= \frac{\displaystyle \sum_{t=0}^{T} \frac{B_t}{(1+r)^t}}
+     {\displaystyle \sum_{t=0}^{T} \frac{C_t}{(1+r)^t}}
+$$
+If the ratio exceeds 1, every discounted dollar spent returns more than a dollar in benefits, signalling economic justification; a ratio below 1 suggests the opposite. 
+
+Because BCR is unit-free, it is a quick way to see how much benefit each dollar of cost returns. Analysts typically calculate BCR at several discount rates to show how sensitive the result is to the assumed time value of money. 
+
+BCR should be read alongside NPV for two reasons. First, it ignores scale: a small project and a large project can have the same ratio but very different net benefits. Second, the ratio depends on classification: counting an item as a cost or as a negative benefit changes the BCR but leaves NPV unchanged.
+
+```{r bcr table}
+# We already defined our discount rates and cash flows above.
+
+# Now create a helper function that calculates the bcr based on the equation
+bcr <- function(b, c, r) {
+  yrs  <- seq_along(b) - 1
+  pv_b <- sum(b / (1 + r)^yrs)
+  pv_c <- sum(c / (1 + r)^yrs)
+  pv_b / pv_c
+}
+
+# Builds a data frame of BCRs by discount rate: for each rate in `discount_rates`, compute the benefit–cost ratio with `bcr(benefit, cost, r)`, round to 2 decimals, and pair the result with its rate in `bcr_table`.
+bcr_table <- data.frame(
+  DiscountRate = discount_rates,
+  BCR = round(sapply(discount_rates,
+           \(r) bcr(cash_flows$benefit, cash_flows$cost, r)),2))
+
+# print the table
+bcr_table
+```
+
+In this case we are well over 1 for 7% and 3% but not 11%.
+
+A caveat should be noted about BCR. Look at this hypothetical table comparing NPV and BCR below. Sometimes, BCR can mislead. BCR is useful as a quick way to compare alternatives that are on a similar scale and are not mutually exclusive. But NPV is more useful when this is not the case.
+
+| Project | PV(Benefits) | PV(Costs) | BCR  | NPV |
+|:-------:|-------------:|----------:|:----:|----:|
+| X       | 120          | 60        | 2.00 | 60  |
+| Y       | 210          | 140       | 1.50 | 70  |
+| Z       | 80           | 40        | 2.00 | 40  |
+
+Project Y has the lowest BCR but the highest NPV. If you can only choose one project, Y adds the most value.
+
+Side note: see B–C versus B/C in Morgan for details on choice. 
+
+### Internal Rate of Return (IRR)
+
+IRR is the discount rate that makes NPV = 0, so the total discounted benefits equal the total discounted costs and the NPV is zero. If the IRR rate is higher than your required return (hurdle rate - usually the discount rate), the project is attractive; if lower, reject it. 
+
+Expressed as a percent, IRR is easy to compare with borrowing costs or alternative investments, but note it can give multiple answers with odd cash‑flow patterns and says nothing about project scale. IRR can be multiple/undefined if cash flows change sign more than once; in those cases, rely on NPV at the decision rate
+
+Side note: hurdle is a policy choice (a social discount rate) not a universal constant. The Morgan book emphasizes that public-sector discounting is more complicated than a single market rate. 
+
+```{r irr calc}
+# this function calculates the IRR using our discount rate and cash flows defined earlier
+irr <- function(cash_flows, interval = c(-0.9, 1.0)) {
+  uniroot(function(discount_rate) npv(cash_flows, discount_rate),
+          interval = interval)$root
+}
+
+# calculate the IRR for our cash flows
+irr_value <- irr(cash_flows$net)
+
+#print the IRR number
+irr_value
+```
+
+With an IRR of approximately 11%, SEMACON exceeds our conservative hurdle rate of 7%, confirming that the project is economically justified (positive NPV, BCR \> 1, IRR \> hurdle rate).
+
+### Sensitivity of NPV to discount rate
+
+Next we will visualize the NPVs at different discount rates. This is taking a bit of a step back and showing how one might visualize the sensitivity of the estimates at different levels. 
+
+```{r plot-sensitivity}
+# using the npv numbers created above we plot can plot them using the ggplot2 package
+ggplot(npv_table, aes(x = DiscountRate, y = NPV_Billion)) +
+  geom_line() +
+  geom_point(size = 3) +
+  scale_x_continuous(labels = percent_format(accuracy = 1)) +
+  scale_y_continuous(labels = dollar_format(scale = 1, suffix = "B")) +
+  labs(x = "Discount rate", y = "Net present value (billions)",
+       title = "Sensitivity of NPV to discount rate") +
+  theme_minimal()
+```
+
+### Visualize cash flows over time
+
+This is another way to visualize things. This kind of visual you might actually do sooner than later in the analysis.
+
+Here we show the projected undiscounted cash flows over time, with benefits next to costs for each year. You can see there are large up front costs and then benefits grow over time. 
+
+```{r plot-cashflows}
+cash_plot <- cash_flows %>%
+  tidyr::pivot_longer(cols = c("cost", "benefit"),
+                      names_to = "type",
+                      values_to = "value")
+
+ggplot(cash_plot, aes(x = year, y = value, fill = type)) +
+  geom_bar(stat = "identity", position = "dodge") +
+  scale_fill_manual(values = c("cost" = "#d95f02", "benefit" = "#1b9e77"),
+                    name = "Type", labels = c("Benefit", "Cost")) +
+  scale_y_continuous(labels = dollar_format(scale = 1, suffix = "B")) +
+  scale_x_continuous(breaks = years) +
+  labs(x = "Year", y = "Undiscounted cash flow (billions, real)",
+       title = "Hypothetical SEMACON cash flows (undiscounted)") +
+  theme_minimal()
+```
+
+The chart displays undiscounted annual cash flows from 2025–2034: costs (orange) and benefits (green). There is a large upfront cost of \$12.5B in 2025 followed by \$1B per year in 2026–2030, then \$0 thereafter. Benefits begin in 2028 and rise from \$2B to \$6B by 2033–2034. The first year with a positive net cash flow (benefits − costs) is 2028 (\$2B vs. \$1B).
+
+### Scenario/Trajectory analysis
+
+To illustrate scenario analysis (how things change under different scenarios), we model three benefit trajectories: Low, Medium (the base case), and High. All scenarios share the same cost schedule. In the low scenario, benefits ramp up more slowly (1–4 billion per year); in the high scenario, benefits ramp up faster (3–8 billion). 
+
+The R code below constructs these scenarios and computes NPVs at a 7% discount rate.
+
+```{r scenario-analysis}
+scenario_flows <- cash_flows |>
+  select(year, cost) |>
+  mutate(
+    benefit_low = c(0, 0, 0, 1, 1.5, 2.5, 3, 3.5, 4, 4),
+    benefit_medium = cash_flows$benefit,
+    benefit_high = c(0, 0, 0, 3, 4, 5, 6.5, 7.5, 8, 8)
+  )
+
+scenario_npvs <- purrr::map_dfr(
+  c("benefit_low", "benefit_medium", "benefit_high"),
+  function(scn) {
+    net <- scenario_flows[[scn]] - scenario_flows$cost
+    data.frame(
+      Scenario = scn,
+      NPV = npv(net, 0.07)
+    )
+  }
+) |>
+  mutate(
+    Scenario = c("Low", "Medium", "High"),
+    NPV_Billion = round(NPV, 2)
+  )
+
+scenario_npvs
+```
+
+Now let's create a plot to visualize the benefit trajectories under each scenario, low, medium, and high trajectories.
+
+You might also do a scenario analysis on different costs over time if your case calls for it. 
+
+```{r scenario-plot, echo=TRUE}
+# ---- long form for plotting ----
+scenario_long <- scenario_flows %>%
+  select(year, cost, starts_with("benefit_")) %>%
+  pivot_longer(
+    cols = starts_with("benefit_"),
+    names_to = "Scenario",
+    values_to = "Benefit"
+  ) %>%
+  mutate(
+    Scenario = recode(Scenario,
+      "benefit_low"    = "Low",
+      "benefit_medium" = "Medium",
+      "benefit_high"   = "High"
+    )
+  )
+
+# NPV 7% (real) for each benefit path (using baseline costs
+r <- 0.07
+y0 <- min(scenario_long$year)
+
+npv_7 <- scenario_long %>%
+  group_by(Scenario) %>%
+  summarise(
+    NPV_7 = sum((Benefit - cost) / (1 + r)^(year - y0)),
+    .groups = "drop"
+  ) %>%
+  arrange(desc(NPV_7))
+
+# print compact table (billions)
+npv_7 %>%
+  mutate(`NPV @ 7% (real)` = dollar(NPV_7, prefix = "$", suffix = "B")) %>%
+  select(Scenario, `NPV @ 7% (real)`) %>%
+  print(row.names = FALSE)
+
+# subtitle string used below
+npv_sub <- npv_7 %>%
+  mutate(lbl = paste0(Scenario, " = ", dollar(NPV_7, prefix = "$", suffix = "B"))) %>%
+  pull(lbl) %>%
+  paste(collapse = "   ")
+
+# plot (undiscounted annual benefits)
+ggplot(scenario_long, aes(x = year, y = Benefit, color = Scenario)) +
+  geom_line(size = 1.2) +
+  geom_point(size = 2) +
+  scale_x_continuous(breaks = unique(scenario_long$year)) +
+  scale_y_continuous(labels = dollar_format(prefix = "$", suffix = "B")) +
+  labs(
+    title    = "SEMACON Benefit Trajectories under Three Scenarios",
+    subtitle = paste("NPV at 7% (real):", npv_sub),
+    x        = "Year",
+    y        = "Annual Benefits (undiscounted, billions)",
+    color    = "Scenario"
+  ) +
+  theme_minimal()
+```
+
+Now we are going to add cost lines as well.
+
+```{r add cost lines}
+scenario_flows <- cash_flows %>%
+  select(year, cost, benefit) %>%
+  mutate(
+    benefit_low    = benefit * 0.5, 
+    benefit_medium = benefit, 
+    benefit_high   = benefit * (8 / 6), 
+    k_low  = ifelse(benefit > 0, benefit_low / benefit, 1),
+    k_high = ifelse(benefit > 0, 2 - k_low, 1),
+
+    cost_low    = cost * k_low,
+    cost_medium = cost,
+    cost_high   = cost * k_high
+  )
+
+# NPV at 7% (real), end-of-year timing
+r <- 0.07
+base_year <- min(scenario_flows$year)
+
+npv_7 <- tibble(
+  Scenario = c("Low", "Medium", "High"),
+  NPV_7 = c(
+    sum((scenario_flows$benefit_low    - scenario_flows$cost_low)    / (1 + r)^(scenario_flows$year - base_year)),
+    sum((scenario_flows$benefit_medium - scenario_flows$cost_medium) / (1 + r)^(scenario_flows$year - base_year)),
+    sum((scenario_flows$benefit_high   - scenario_flows$cost_high)   / (1 + r)^(scenario_flows$year - base_year))
+  )
+) %>%
+  arrange(desc(NPV_7))
+
+# Build subtitle string
+npv_sub <- npv_7 %>%
+  mutate(lbl = paste0(Scenario, " = ", dollar(NPV_7, prefix = "$", suffix = "B"))) %>%
+  pull(lbl) %>%
+  paste(collapse = "   ")
+
+# Pivot to long for the plot (undiscounted flows) 
+scenario_long <- scenario_flows %>%
+  select(year, starts_with("benefit_"), starts_with("cost_")) %>%
+  pivot_longer(
+    cols      = -year,
+    names_to  = "Series",
+    values_to = "Value"
+  ) %>%
+  mutate(
+    Scenario = recode(Series,
+      "benefit_low"    = "Benefit - Low",
+      "benefit_medium" = "Benefit - Medium",
+      "benefit_high"   = "Benefit - High",
+      "cost_low"       = "Cost - Low",
+      "cost_medium"    = "Cost - Medium",
+      "cost_high"      = "Cost - High"
+    ),
+    Type = ifelse(grepl("^cost_", Series), "Cost", "Benefit")
+  )
+
+# Plot (undiscounted annual flows) 
+ggplot(scenario_long, aes(x = year, y = Value, color = Scenario, linetype = Type)) +
+  geom_line(size = 1.2) +
+  geom_point(size = 2) +
+  scale_x_continuous(breaks = unique(scenario_long$year)) +
+  scale_y_continuous(labels = dollar_format(prefix = "$", suffix = " B")) +
+  scale_linetype_manual(values = c(Benefit = "solid", Cost = "dashed")) +
+  labs(
+    title    = "SEMACON Cash Flows: Benefits & Cost Bands (Variable Ramps)",
+    subtitle = paste("NPV at 7% (real):", npv_sub),
+    x        = "Year",
+    y        = "Cash Flow (Billion USD, undiscounted)",
+    color    = "Series",
+    linetype = "Flow Type"
+  ) +
+  theme_minimal()
+```
+
+Next I want to show you a matrix of NPV estimates all at the 7% discount rate. Rows vary costs (Low → Medium → High). Columns vary benefits (High → Medium → Low). Cells report net present value, PV(Benefits) - PV(Costs), in billions.
+
+```{r bcr-matrix}
+r <- 0.07; y0 <- min(scenario_flows$year)
+pv <- function(x) sum(x / (1 + r)^(scenario_flows$year - y0))
+
+lev_c <- c("Low","Medium","High")   
+lev_b <- c("High","Medium","Low")   
+
+grid <- tidyr::expand_grid(Cost = lev_c, Benefit = lev_b) %>%
+  mutate(c_col = paste0("cost_",     tolower(Cost)),
+         b_col = paste0("benefit_",  tolower(Benefit)),
+         PVB = sapply(b_col, \(nm) pv(scenario_flows[[nm]])),
+         PVC = sapply(c_col, \(nm) pv(scenario_flows[[nm]])),
+         BCR_7 = PVB / PVC,
+         NPV_7 = PVB - PVC)
+
+# NPV matrix 
+npv_matrix <- grid %>%
+  select(Cost, Benefit, NPV_7) %>%
+  mutate(Benefit = factor(Benefit, levels = lev_b)) %>%
+  pivot_wider(names_from = Benefit, values_from = NPV_7) %>%
+  select(Cost, all_of(lev_b)) %>%
+  mutate(across(-Cost, ~ dollar(.x, prefix = "$", suffix = "B")))
+print(npv_matrix, row.names = FALSE)
+```
+
+### Let's Complicate Things with Shadow Pricing
+
+When market prices don’t capture social value, analysts sometimes add shadow benefits. For SEMACON, some gains (knowledge spillovers, resilience) won’t show up in sales, so we illustrate two stylized shadow-pricing adjustments: a contingent-valuation-style (CV) markup and a hedonic-pricing-style (HP) markup applied to the baseline benefit stream. CV estimates value from surveys of willingness to pay. HP infers value from prices in related markets. These are estimation methods, not markups. The 20% and 30% used below are arbitrary numbers for illustration, and nothing implies that HP gives larger values than CV.
+
+In the code below, the CV case adds 20% to the baseline benefits and the HP case adds 30%. With the current hypothetical benefit path, that means the added shadow-value stream ranges from about \$0.4B to \$1.2B annually in the CV case and from about \$0.6B to \$1.8B in the HP case once benefits begin.
+
+By comparing the three benefit curves (Benefits Medium alone; Medium + CV; Medium + HP) alongside the baseline cost line, you can see how incorporating stylized non‑market values raises NPV. Here the baseline NPV is already positive, so the shadow values add to it and do not change the decision.
+
+```{r shadow-variable-high-fixed}
+flow_simple <- cash_flows %>%
+  select(year, cost, benefit) %>%
+  mutate(
+    benefit_medium = benefit,           
+    shadow_cv = 0.20 * benefit_medium,  
+    shadow_hp = 0.30 * benefit_medium,  
+    benefit_cv = benefit_medium + shadow_cv,
+    benefit_hp = benefit_medium + shadow_hp
+  )
+
+r <- 0.07; y0 <- min(flow_simple$year)
+pv  <- function(x) sum(x / (1 + r)^(flow_simple$year - y0))
+npv_tbl <- tibble(
+  Series = c("Medium", "Medium + CV", "Medium + HP"),
+  NPV_7  = c(
+    pv(flow_simple$benefit_medium - flow_simple$cost),
+    pv(flow_simple$benefit_cv     - flow_simple$cost),
+    pv(flow_simple$benefit_hp     - flow_simple$cost)
+  )
+)
+npv_sub <- npv_tbl |>
+  mutate(lbl = paste0(Series, " = ", dollar(NPV_7, prefix="$", suffix="B"))) |>
+  pull(lbl) |> paste(collapse = "   ")
+print(npv_tbl %>% mutate(`NPV @ 7% (real)` = dollar(NPV_7, prefix="$", suffix="B")) %>%
+        select(Series, `NPV @ 7% (real)`), row.names = FALSE)
+
+# Data for plot
+plot_data <- flow_simple %>%
+  transmute(year,
+            `Benefit – Medium`      = benefit_medium,
+            `Benefits + CV`         = benefit_cv,
+            `Benefits + HP`         = benefit_hp,
+            `Cost – Baseline`       = cost) %>%
+  pivot_longer(-year, names_to = "Series", values_to = "Value") %>%
+  mutate(Type = ifelse(grepl("^Cost", Series), "Cost", "Benefit"))
+
+# Plot
+ggplot(plot_data, aes(year, Value, color = Series, linetype = Type)) +
+  geom_line(size = 1.2) +
+  geom_point(size = 2) +
+  scale_x_continuous(breaks = seq(min(plot_data$year), max(plot_data$year), 1)) +
+  scale_y_continuous(labels = dollar_format(prefix="$", suffix="B")) +
+  scale_linetype_manual(values = c(Benefit = "solid", Cost = "dashed")) +
+  labs(
+    title    = "SEMACON: Medium Benefits with Shadow Pricing Alternatives",
+    subtitle = paste("NPV at 7% (real):", npv_sub),
+    x = "Year", y = "Cash Flow (Billion USD, undiscounted)",
+    color = "Series", linetype = "Flow Type"
+  ) +
+  theme_minimal()
+```
+
+OK, now let's make another matrix to see what the returns look like relative to changing cost projections 
+
+```{r shadow-pricing-matrix}
+r <- 0.07; y0 <- min(cash_flows$year)
+pv <- function(x, yr) sum(x / (1 + r)^(yr - y0))
+
+# Benefit variants for the shadow table
+b_list <- list(
+  "Baseline"       = cash_flows$benefit,
+  "Baseline + CV"  = cash_flows$benefit * 1.20,
+  "Baseline + HP"  = cash_flows$benefit * 1.30
+)
+
+# Cost variants (from your earlier scenario_flows)
+c_list <- list(
+  "Low"    = scenario_flows$cost_low,
+  "Medium" = scenario_flows$cost_medium,
+  "High"   = scenario_flows$cost_high
+)
+
+# Build grid and compute PVs, then BCR/NPV at 7% (real)
+shadow_grid <- tidyr::expand_grid(
+  Cost = names(c_list),
+  Benefit = names(b_list)
+) |>
+  mutate(
+    PVB = sapply(Benefit, \(nm) pv(b_list[[nm]], cash_flows$year)),
+    PVC = sapply(Cost,    \(nm) pv(c_list[[nm]], cash_flows$year)),
+    BCR_7 = PVB / PVC,
+    NPV_7 = PVB - PVC
+  )
+
+# Order rows Low→Medium→High; columns Baseline, Baseline+CV, Baseline+HP
+row_ord <- c("Low","Medium","High")
+col_ord <- c("Baseline","Baseline + CV","Baseline + HP")
+
+# NPV matrix (billions)
+shadow_grid %>%
+  select(Cost, Benefit, NPV_7) %>%
+  mutate(Cost = factor(Cost, levels = row_ord),
+         Benefit = factor(Benefit, levels = col_ord)) %>%
+  arrange(Cost) %>%
+  pivot_wider(names_from = Benefit, values_from = NPV_7) %>%
+  mutate(across(-Cost, ~ dollar(.x, prefix = "$", suffix = "B"))) %>%
+  print(row.names = FALSE)
+```
+
+
+### Sensitivity Analysis
+
+Beyond discount‑rate sensitivity, analysts should stress‑test the inputs that really drive the result. The tornado chart shows how much the project’s NPV would change at the 7% real base rate when you adjust one input at a time by ±20%. Each pair of bars corresponds to a single driver: bars to the right mean the change raises NPV; bars to the left mean it lowers NPV. The wider the span, the more that input matters. Orange bars show the input rising 20% and green bars show it falling 20%. A rise in costs lowers NPV, so the orange cost bars point left. Reading from the top (widest) down: Benefit matters most (about ±\$4.1B), and a 20% drop in benefits pushes NPV below zero. CapEx is next (±\$2.5B). OpEx matters least (about ±\$0.8B).
+
+```{r tornado-plot}
+# Base rate and vectors 
+r          <- 0.07
+capex0     <- cash_flows$cost[1]            # t = 0
+opex_path  <- as.numeric(cash_flows$cost[-1])      # years 1..T
+benef_path <- as.numeric(cash_flows$benefit[-1])   # years 1..T
+t          <- seq_along(benef_path)
+
+# Present values 
+PV_capex  <- capex0
+PV_opex   <- sum( opex_path  / (1 + r)^t )
+PV_benef  <- sum( benef_path / (1 + r)^t )
+base_npv  <- PV_benef - PV_opex - PV_capex
+
+# Build ±20% deltas two bars per driver
+deltas <- tibble::tibble(
+  Driver    = c("CapEx","CapEx","OpEx","OpEx","Benefit","Benefit"),
+  Direction = c("Up","Down","Up","Down","Up","Down"),
+  Delta     = c(-0.20*PV_capex, +0.20*PV_capex,  
+                -0.20*PV_opex,  +0.20*PV_opex,    
+                +0.20*PV_benef, -0.20*PV_benef)   
+)
+
+# Order by total swing (DESC) and flip y so widest is on top
+span <- deltas |>
+  dplyr::group_by(Driver) |>
+  dplyr::summarise(width = max(Delta) - min(Delta), .groups = "drop") |>
+  dplyr::arrange(dplyr::desc(width))
+
+deltas$Driver <- factor(deltas$Driver, levels = span$Driver)
+
+# Plot
+ggplot(deltas, aes(x = Delta, y = Driver, fill = Direction)) +
+  geom_col(width = 0.6) +
+  geom_vline(xintercept = 0, colour = "black") +
+  scale_y_discrete(limits = rev(levels(deltas$Driver))) +
+  scale_x_continuous(labels = dollar_format(prefix="$", suffix="B"),
+                     expand  = expansion(mult = c(0.05, 0.05))) +
+  scale_fill_manual(values = c("Up"="#d95f02","Down"="#1b9e77"),
+                    labels = c("Up" = "Input +20%", "Down" = "Input -20%"), name = NULL) +
+  labs(
+    title    = "Tornado plot – change in NPV when a single input moves ±20%",
+    subtitle = paste0("Base NPV at ", percent(r), " real: ",
+                      dollar(base_npv, prefix="$", suffix="B")),
+    x = "Δ-NPV relative to baseline ($B, real, EOY)",
+    y = NULL
+  ) +
+  theme_minimal()
+```
+
+### Monte Carlo Simulation
+
+We run 10,000 simulations where we shift capex, opex, and benefits up or down around their baselines. The size of a typical shift (the standard deviation) is about 20% for costs and 15% for benefits, so 90% of the cost draws fall between about 30% below and 36% above baseline. These spreads are assumptions chosen for illustration. We move each whole path together across years. We then discount each trial at the 7% real base rate and compute its NPV. 
+
+The histogram shows the spread of those NPVs; the share to the right of zero is the chance the project comes out ahead. We also report the average, the middle value (median), and the 5th/95th percentiles to summarize typical outcomes and downside risk.
+
+```{r monte-carlo}
+set.seed(123)
+nsim <- 10000
+r    <- 0.07  
+
+# Baselines from cash_flows
+capex0     <- cash_flows$cost[1]            # t=0
+opex_path  <- as.numeric(cash_flows$cost[-1])
+benef_path <- as.numeric(cash_flows$benefit[-1])
+t          <- seq_along(benef_path)
+
+# Lognormal shocks with mean = 1 (so draws center on baseline)
+# Choose sdlog to roughly reflect "±" language
+s_capex <- 0.20; s_opex <- 0.20; s_benef <- 0.15
+mu1 <- function(s) -0.5*s^2
+
+capex_shock  <- rlnorm(nsim, meanlog = mu1(s_capex), sdlog = s_capex)
+opex_shock   <- rlnorm(nsim, meanlog = mu1(s_opex),  sdlog = s_opex)
+benef_shock  <- rlnorm(nsim, meanlog = mu1(s_benef), sdlog = s_benef)
+
+# Apply one shock per simulation to the whole path 
+disc    <- (1 + r)^t
+pv_path <- function(x) rowSums(sweep(matrix(x, nrow = nsim, ncol = length(x), byrow = TRUE), 2, disc, "/"))
+
+PV_capex  <- capex0 * capex_shock
+PV_opex   <- pv_path(opex_path)  * opex_shock
+PV_benef  <- pv_path(benef_path) * benef_shock
+
+npv_vec <- PV_benef - PV_opex - PV_capex
+sim_df  <- tibble(npv = npv_vec)
+
+# Summary
+p_pos <- mean(sim_df$npv > 0)
+qs    <- quantile(sim_df$npv, probs = c(.05,.5,.95))
+mn    <- mean(sim_df$npv)
+
+# Plot
+ggplot(sim_df, aes(npv)) +
+  geom_histogram(bins = 40) +
+  geom_vline(xintercept = 0, colour = "red", linetype = "dashed") +
+  scale_x_continuous(labels = dollar_format(prefix="$", suffix="B")) +
+  labs(
+    title    = "Monte Carlo distribution of NPV (10,000 draws)",
+    subtitle = paste0("P(NPV>0) = ", scales::percent(p_pos),
+                      " | mean = ", dollar(mn, prefix="$", suffix="B"),
+                      " | P5/P50/P95 = ",
+                      dollar(qs[1], prefix="$", suffix="B"), " / ",
+                      dollar(qs[2], prefix="$", suffix="B"), " / ",
+                      dollar(qs[3], prefix="$", suffix="B")),
+    x = "NPV ($B, real, EOY)", y = "Frequency"
+  ) +
+  theme_minimal()
+```
+
+The interpretation of the figure is something like this. About 82% of the time the project ends up worth doing at the 7% rate. A typical outcome is around +\$3.6B, the average is +\$3.7B, and in the worst 1-in-20 cases the project loses about \$2.7B or more. These results depend on the assumed spreads. If the benefit spread were 30% instead of 15%, the chance of a positive NPV would fall to about 69%. 
+
+Bottom line: the project looks favorable at 7%, but there is roughly a 1-in-5 chance of a loss, and that figure is only as good as the assumed spreads.
+
+## Non‑monetized impacts and equity considerations
+
+Many important effects cannot be readily monetized. Morgan notes that analysts should be wary of “golden rules” or simplistic valuation rules that may ignore what people actually care about. In the SEMACON case, intangible benefits such as national security, supply‑chain resilience, and technological leadership are critical. Conversely, intangible costs include geopolitical tensions, market distortions, and distributional inequities. Analysts should document these effects qualitatively and, where possible, incorporate them into a multi‑criteria framework. Equity issues also matter. BCA traditionally focuses on efficiency but democratically elected governments must also consider fairness and resilience. 
+
+## Limitations 
+
+While BCA encourages systematic thinking, it is not the final decision rule. The method can't capture everything that the public is concerned with. Maximization of net benefits does not necessarily identify the best social choice, and analysts must acknowledge uncertainties and biases. Therefore:
+
+-   Use BCA as an informative tool, not the sole basis for decision making. Present results alongside qualitative assessments.
+-   Explore sensitivity to discount rates and to assumptions about benefits and costs.
+-   Document uncertainties and non‑monetized impacts. Provide transparency about the source and quality of data.
+-   Engage stakeholders to ensure that values and priorities are reflected in the analysis.
+
+## Conclusion
+
+This tutorial demonstrated how to perform some of the very basic techniques of benefit-cost analysis using a hypothetical example of the proposed SEMACON semiconductor research consortium. We identified and categorized costs and benefits, applied discounting over a 10-year horizon, calculated NPV, BCR, and IRR, visualized cash flows, ran scenario analysis, illustrated shadow pricing, and tested the results with a tornado chart and Monte Carlo simulation. We also discussed intangible impacts and equity considerations.
